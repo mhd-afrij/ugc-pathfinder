@@ -1,0 +1,16 @@
+{
+  "name": "ugc-pathfinder-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix apps/web run dev",
+    "build": "npm --prefix apps/web run build",
+    "start": "npm --prefix apps/web run start",
+    "lint": "npm --prefix apps/web run lint",
+    "test": "npm --prefix apps/web run test",
+    "db:generate": "npm --prefix apps/web run db:generate",
+    "db:migrate": "npm --prefix apps/web run db:migrate",
+    "db:seed": "npm --prefix apps/web run db:seed",
+    "pdf:dev": "apps\\pdf-service\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --app-dir apps/pdf-service --host 127.0.0.1 --port 8001 --reload"
+  }
+}

@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+
+# Next.js
+apps/web/.next/
+apps/web/out/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Uploads & extracted temp
+uploads/
+apps/pdf-service/extracted_*.json
+*.log
+coverage/
