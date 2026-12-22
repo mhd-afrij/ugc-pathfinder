@@ -32,5 +32,8 @@ jobs:
           python-version: "3.13"
       - name: Install Python dependencies
         run: pip install -r apps/pdf-service/requirements.txt
-      - name: Run pytest
-        run: pytest apps/pdf-service/tests
+      - name: Run PDF Service Tests
+        env:
+          PYTHONPATH: apps/pdf-service
+        run: |
+          python -m pytest apps/pdf-service/tests/ -v
