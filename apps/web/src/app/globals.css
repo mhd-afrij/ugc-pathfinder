@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #fafbfd;
+  --bg-surface: #ffffff;
+  --ink-primary: #0f1b33;
+  --ink-secondary: #475569;
+  --brand-cobalt: #164293;
+  --accent-emerald: #0f766e;
+  --accent-gold: #b45309;
+  --border-hairline: #e2e8f0;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans), var(--font-tamil), var(--font-sinhala), system-ui, sans-serif;
+  line-height: 1.6;
+}
+
+h1,
+h2,
+.font-display {
+  font-family: var(--font-display), var(--font-tamil), var(--font-sinhala), Georgia, serif;
+  letter-spacing: -0.02em;
+}
+
+.font-mono-code {
+  font-family: var(--font-mono), ui-monospace, monospace;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ui-press {
+  transition-property: scale, background-color, border-color, color;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-press:not(:disabled):active {
+    scale: 0.96;
+  }
+}
+
+.ui-surface-elevated {
+  border: 1px solid transparent;
+  box-shadow:
+    0 1px 2px oklch(0 0 0 / 0.05),
+    0 4px 12px oklch(0 0 0 / 0.04);
+}
+
+*:focus-visible {
+  outline: 2px solid var(--brand-cobalt);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
