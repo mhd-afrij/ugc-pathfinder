@@ -1,0 +1,626 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// 1. AUTHENTICATION, ROLES & PERMISSIONS
+// =============================================================================
+
+enum RoleCode {
+  PUBLIC
+  STUDENT
+  ADMIN
+  SUPER_ADMIN
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  code        RoleCode         @unique
+  name        String
+  description String?
+  users       User[]
+  permissions RolePermission[]
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  code        String           @unique
+  name        String
+  description String?
+  roles       RolePermission[]
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id")
+  permissionId String     @map("permission_id")
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id                    String                   @id @default(cuid())
+  email                 String                   @unique
+  passwordHash          String                   @map("password_hash")
+  fullName              String                   @map("full_name")
+  preferredLanguage     String                   @default("en") @map("preferred_language")
+  isActive              Boolean                  @default(true) @map("is_active")
+  roleId                String                   @map("role_id")
+  role                  Role                     @relation(fields: [roleId], references: [id])
+  studentProfile        StudentProfile?
+  uploadedHandbooks     HandbookDocument[]       @relation("UploadedHandbooks")
+  reviewedVerifications DataVerificationRecord[] @relation("ReviewedVerifications")
+  auditLogs             AuditLog[]
+  passwordResetTokens   PasswordResetToken[]
+  lastLoginAt           DateTime?                @map("last_login_at")
+  deletedAt             DateTime?                @map("deleted_at")
+  createdAt             DateTime                 @default(now()) @map("created_at")
+  updatedAt             DateTime                 @updatedAt @map("updated_at")
+
+  @@index([roleId])
+  @@index([email])
+  @@map("users")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+// =============================================================================
+// 2. SRI LANKA A/L REFERENCE DATA
+// =============================================================================
+
+model ExaminationYear {
+  id              String           @id @default(cuid())
+  year            Int              @unique
+  label           String
+  isActive        Boolean          @default(true) @map("is_active")
+  studentProfiles StudentProfile[]
+  admissionYears  AdmissionYear[]
+  createdAt       DateTime         @default(now()) @map("created_at")
+
+  @@map("examination_years")
+}
+
+model AdmissionYear {
+  id                 String               @id @default(cuid())
+  label              String               @unique // e.g. "2023/2024", "2024/2025", "2025/2026", "2026/2027"
+  startYear          Int                  @map("start_year")
+  endYear            Int                  @map("end_year")
+  examinationYearId  String?              @map("examination_year_id")
+  examinationYear    ExaminationYear?     @relation(fields: [examinationYearId], references: [id])
+  isPublished        Boolean              @default(false) @map("is_published")
+  isCurrentCycle        Boolean                @default(false) @map("is_current_cycle")
+  historicalCutoffs     HistoricalCutoff[]
+  eligibilityRules      EligibilityRule[]
+  generalRules          GeneralEligibilityRule[]
+  handbookDocuments     HandbookDocument[]
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
+
+  @@index([startYear])
+  @@map("admission_years")
+}
+
+model District {
+  id                String             @id @default(cuid())
+  code              String             @unique
+  nameEn            String             @unique @map("name_en")
+  nameTa            String?            @map("name_ta")
+  nameSi            String?            @map("name_si")
+  province          String?
+  studentProfiles   StudentProfile[]
+  historicalCutoffs HistoricalCutoff[]
+  createdAt         DateTime           @default(now()) @map("created_at")
+
+  @@map("districts")
+}
+
+model AlStream {
+  id                String             @id @default(cuid())
+  code              String             @unique // BIO, PHY, COM, ART, ET, BST
+  nameEn            String             @unique @map("name_en")
+  nameTa            String?            @map("name_ta")
+  nameSi            String?            @map("name_si")
+  description       String?
+  studentProfiles   StudentProfile[]
+  degreeProgrammes  DegreeProgramme[]
+  eligibilityRules  EligibilityRule[]
+  createdAt         DateTime           @default(now()) @map("created_at")
+
+  @@map("al_streams")
+}
+
+model Subject {
+  id                        String                     @id @default(cuid())
+  code                      String                     @unique
+  nameEn                    String                     @map("name_en")
+  nameTa                    String?                    @map("name_ta")
+  nameSi                    String?                    @map("name_si")
+  category                  String? // Core, Science, Commerce, Arts, Technology, Language
+  studentResults            StudentResult[]
+  courseSubjectRequirements CourseSubjectRequirement[]
+  createdAt                 DateTime                   @default(now()) @map("created_at")
+
+  @@index([nameEn])
+  @@map("subjects")
+}
+
+// =============================================================================
+// 3. STUDENT PROFILE, RESULTS & PREFERENCES
+// =============================================================================
+
+enum AlGrade {
+  A
+  B
+  C
+  S
+  F
+}
+
+model StudentProfile {
+  id                String                  @id @default(cuid())
+  userId            String                  @unique @map("user_id")
+  user              User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  examinationYearId String?                 @map("examination_year_id")
+  examinationYear   ExaminationYear?        @relation(fields: [examinationYearId], references: [id])
+  districtId        String?                 @map("district_id")
+  district          District?               @relation(fields: [districtId], references: [id])
+  streamId          String?                 @map("stream_id")
+  stream            AlStream?               @relation(fields: [streamId], references: [id])
+  officialZScore    Decimal?                @map("official_z_score") @db.Decimal(6, 4)
+  zScoreVerified    Boolean                 @default(false) @map("z_score_verified")
+  generalTestMarks          Int?                    @map("general_test_marks")
+  commonGeneralPreviousPass Boolean                 @default(false) @map("common_general_previous_pass")
+  attemptNumber             Int?                    @default(1) @map("attempt_number")
+  obtainedInSameSitting     Boolean                 @default(true) @map("obtained_in_same_sitting")
+  englishGrade              AlGrade?                @map("english_grade")
+  results           StudentResult[]
+  savedCourses      StudentSavedCourse[]
+  preferenceLists   StudentPreferenceList[]
+  createdAt         DateTime                @default(now()) @map("created_at")
+  updatedAt         DateTime                @updatedAt @map("updated_at")
+
+  @@index([districtId])
+  @@index([streamId])
+  @@map("student_profiles")
+}
+
+model StudentResult {
+  id               String         @id @default(cuid())
+  studentProfileId String         @map("student_profile_id")
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  subjectId        String         @map("subject_id")
+  subject          Subject        @relation(fields: [subjectId], references: [id])
+  grade            AlGrade
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  @@unique([studentProfileId, subjectId])
+  @@map("student_results")
+}
+
+model StudentSavedCourse {
+  id               String         @id @default(cuid())
+  studentProfileId String         @map("student_profile_id")
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  uniCodeId        String         @map("uni_code_id")
+  uniCode          UniCode        @relation(fields: [uniCodeId], references: [id], onDelete: Cascade)
+  notes            String?
+  createdAt        DateTime       @default(now()) @map("created_at")
+
+  @@unique([studentProfileId, uniCodeId])
+  @@map("student_saved_courses")
+}
+
+model StudentPreferenceList {
+  id               String              @id @default(cuid())
+  studentProfileId String              @map("student_profile_id")
+  studentProfile   StudentProfile      @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  name             String
+  description      String?
+  isDefault        Boolean             @default(false) @map("is_default")
+  preferences      StudentPreference[]
+  deletedAt        DateTime?           @map("deleted_at")
+  createdAt        DateTime            @default(now()) @map("created_at")
+  updatedAt        DateTime            @updatedAt @map("updated_at")
+
+  @@index([studentProfileId])
+  @@map("student_preference_lists")
+}
+
+model StudentPreference {
+  id               String                @id @default(cuid())
+  preferenceListId String                @map("preference_list_id")
+  preferenceList   StudentPreferenceList @relation(fields: [preferenceListId], references: [id], onDelete: Cascade)
+  uniCodeId        String                @map("uni_code_id")
+  uniCode          UniCode               @relation(fields: [uniCodeId], references: [id])
+  rankOrder        Int                   @map("rank_order")
+  notes            String?
+  createdAt        DateTime              @default(now()) @map("created_at")
+  updatedAt        DateTime              @updatedAt @map("updated_at")
+
+  @@unique([preferenceListId, uniCodeId])
+  @@unique([preferenceListId, rankOrder])
+  @@map("student_preferences")
+}
+
+// =============================================================================
+// 4. UNIVERSITIES, CAMPUSES, FACULTIES, PROGRAMMES & UNI-CODES
+// =============================================================================
+
+model University {
+  id          String     @id @default(cuid())
+  code        String     @unique // e.g., UOC, UOP, USJP, UOK, UOJ, UOR, UOM, EUSL, SEUSL, RUSL, WUSL, SUSL, UVU, UPA
+  nameEn      String     @unique @map("name_en")
+  nameTa      String?    @map("name_ta")
+  nameSi      String?    @map("name_si")
+  shortName   String?    @map("short_name")
+  website     String?
+  city        String?
+  campuses    Campus[]
+  faculties   Faculty[]
+  uniCodes    UniCode[]
+  isPublished Boolean    @default(true) @map("is_published")
+  deletedAt   DateTime?  @map("deleted_at")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  @@map("universities")
+}
+
+model Campus {
+  id           String     @id @default(cuid())
+  universityId String     @map("university_id")
+  university   University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  nameEn       String     @map("name_en")
+  nameTa       String?    @map("name_ta")
+  nameSi       String?    @map("name_si")
+  location     String?
+  faculties    Faculty[]
+  uniCodes     UniCode[]
+  deletedAt    DateTime?  @map("deleted_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  @@unique([universityId, nameEn])
+  @@map("campuses")
+}
+
+model Faculty {
+  id           String     @id @default(cuid())
+  universityId String     @map("university_id")
+  university   University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  campusId     String?    @map("campus_id")
+  campus       Campus?    @relation(fields: [campusId], references: [id])
+  nameEn       String     @map("name_en")
+  nameTa       String?    @map("name_ta")
+  nameSi       String?    @map("name_si")
+  uniCodes     UniCode[]
+  deletedAt    DateTime?  @map("deleted_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  @@unique([universityId, nameEn])
+  @@map("faculties")
+}
+
+model DegreeProgramme {
+  id                String            @id @default(cuid())
+  courseCode        String?           @map("course_code") // Base UGC course prefix e.g. 001, 008, 012
+  nameEn            String            @map("name_en")
+  nameTa            String?           @map("name_ta")
+  nameSi            String?           @map("name_si")
+  descriptionEn     String?           @map("description_en")
+  descriptionTa     String?           @map("description_ta")
+  descriptionSi     String?           @map("description_si")
+  durationYears     Int?              @map("duration_years")
+  mediums           String[]          @default(["English"])
+  streamId          String?           @map("stream_id")
+  stream            AlStream?         @relation(fields: [streamId], references: [id])
+  isAllIslandMerit  Boolean           @default(false) @map("is_all_island_merit")
+  hasAptitudeTest   Boolean           @default(false) @map("has_aptitude_test")
+  uniCodes          UniCode[]
+  eligibilityRules  EligibilityRule[]
+  isPublished       Boolean           @default(true) @map("is_published")
+  deletedAt         DateTime?         @map("deleted_at")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  @@index([nameEn])
+  @@index([streamId])
+  @@map("degree_programmes")
+}
+
+model UniCode {
+  id                   String                @id @default(cuid())
+  code                 String                @unique // e.g. "001A", "008G", "012T"
+  programmeId          String                @map("programme_id")
+  programme            DegreeProgramme       @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  universityId         String                @map("university_id")
+  university           University            @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  campusId             String?               @map("campus_id")
+  campus               Campus?               @relation(fields: [campusId], references: [id])
+  facultyId            String?               @map("faculty_id")
+  faculty              Faculty?              @relation(fields: [facultyId], references: [id])
+  proposedIntake       Int?                  @map("proposed_intake")
+  isPublished          Boolean               @default(true) @map("is_published")
+  historicalCutoffs    HistoricalCutoff[]
+  eligibilityRules     EligibilityRule[]
+  savedByStudents      StudentSavedCourse[]
+  studentPreferences   StudentPreference[]
+  deletedAt            DateTime?             @map("deleted_at")
+  createdAt            DateTime              @default(now()) @map("created_at")
+  updatedAt            DateTime              @updatedAt @map("updated_at")
+
+  @@index([universityId])
+  @@index([programmeId])
+  @@map("uni_codes")
+}
+
+// =============================================================================
+// 5. ELIGIBILITY RULES ENGINE
+// =============================================================================
+
+model GeneralEligibilityRule {
+  id                         String             @id @default(cuid())
+  admissionYearId            String             @unique @map("admission_year_id")
+  admissionYear              AdmissionYear      @relation(fields: [admissionYearId], references: [id])
+  minSubjectsRequired        Int                @default(3) @map("min_subjects_required")
+  minSubjectGrade            AlGrade            @default(S) @map("min_subject_grade")
+  requireSameSitting         Boolean            @default(true) @map("require_same_sitting")
+  maxAttemptsAllowed         Int                @default(3) @map("max_attempts_allowed")
+  minCommonGeneralMarks      Int                @default(30) @map("min_common_general_marks")
+  allowPriorCommonGeneral    Boolean            @default(true) @map("allow_prior_common_general")
+  officialRuleText           String             @map("official_rule_text")
+  sourceHandbookId           String?            @map("source_handbook_id")
+  sourceHandbook             HandbookDocument?  @relation(fields: [sourceHandbookId], references: [id])
+  sourcePageNumber           Int?               @map("source_page_number")
+  verificationStatus         VerificationStatus @default(PENDING) @map("verification_status")
+  isPublished                Boolean            @default(false) @map("is_published")
+  createdAt                  DateTime           @default(now()) @map("created_at")
+  updatedAt                  DateTime           @updatedAt @map("updated_at")
+
+  @@map("general_eligibility_rules")
+}
+
+model EligibilityRule {
+  id                      String                     @id @default(cuid())
+  name                    String
+  programmeId             String                     @map("programme_id")
+  programme               DegreeProgramme            @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  uniCodeId               String?                    @map("uni_code_id")
+  uniCode                 UniCode?                   @relation(fields: [uniCodeId], references: [id])
+  streamId                String?                    @map("stream_id")
+  stream                  AlStream?                  @relation(fields: [streamId], references: [id])
+  eligibleStreamCodes     String[]                   @default([]) @map("eligible_stream_codes")
+  admissionYearId         String?                    @map("admission_year_id")
+  admissionYear           AdmissionYear?             @relation(fields: [admissionYearId], references: [id])
+  minPassesRequired       Int                        @default(3) @map("min_passes_required")
+  minGeneralTestMarks     Int?                       @map("min_general_test_marks")
+  minEnglishGrade         AlGrade?                   @map("min_english_grade")
+  generalConditionNotes   String?                    @map("general_condition_notes")
+  originalConditionText   String?                    @map("original_condition_text")
+  requiresManualCheck     Boolean                    @default(false) @map("requires_manual_check")
+  verificationStatus      VerificationStatus         @default(VERIFIED) @map("verification_status")
+  isPublished             Boolean                    @default(true) @map("is_published")
+  sourceHandbookId        String?                    @map("source_handbook_id")
+  sourceHandbook          HandbookDocument?          @relation(fields: [sourceHandbookId], references: [id])
+  sourcePageNumber        Int?                       @map("source_page_number")
+  subjectRequirements     CourseSubjectRequirement[]
+  aptitudeRequirements    AptitudeRequirement[]
+  createdAt               DateTime                   @default(now()) @map("created_at")
+  updatedAt               DateTime                   @updatedAt @map("updated_at")
+
+  @@index([programmeId])
+  @@index([uniCodeId])
+  @@index([streamId])
+  @@index([admissionYearId])
+  @@map("eligibility_rules")
+}
+
+enum RequirementType {
+  MANDATORY
+  ONE_OF_GROUP
+  OPTIONAL_BOOST
+}
+
+model CourseSubjectRequirement {
+  id                String          @id @default(cuid())
+  eligibilityRuleId String          @map("eligibility_rule_id")
+  eligibilityRule   EligibilityRule @relation(fields: [eligibilityRuleId], references: [id], onDelete: Cascade)
+  subjectId         String          @map("subject_id")
+  subject           Subject         @relation(fields: [subjectId], references: [id])
+  minimumGrade      AlGrade         @default(S) @map("minimum_grade")
+  requirementType   RequirementType @default(MANDATORY) @map("requirement_type")
+  groupKey          String?         @map("group_key") // e.g. "GROUP_A" when student needs one of several subjects
+  createdAt         DateTime        @default(now()) @map("created_at")
+
+  @@unique([eligibilityRuleId, subjectId, groupKey])
+  @@map("course_subject_requirements")
+}
+
+model AptitudeRequirement {
+  id                String          @id @default(cuid())
+  eligibilityRuleId String          @map("eligibility_rule_id")
+  eligibilityRule   EligibilityRule @relation(fields: [eligibilityRuleId], references: [id], onDelete: Cascade)
+  title             String
+  description       String
+  isPracticalTest   Boolean         @default(false) @map("is_practical_test")
+  createdAt         DateTime        @default(now()) @map("created_at")
+
+  @@map("aptitude_requirements")
+}
+
+// =============================================================================
+// 6. UGC HANDBOOK PROCESSING, VERIFICATION & HISTORICAL CUT-OFFS
+// =============================================================================
+
+enum ExtractionStatus {
+  PENDING
+  PROCESSING
+  EXTRACTED
+  FAILED
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  NEEDS_REVIEW
+}
+
+model HandbookDocument {
+  id                   String                   @id @default(cuid())
+  title                String
+  fileName             String                   @map("file_name")
+  filePath             String                   @map("file_path")
+  fileSizeBytes        Int                      @map("file_size_bytes")
+  mimeType             String                   @map("mime_type")
+  sha256Hash           String?                  @map("sha256_hash")
+  pageCount            Int?                     @map("page_count")
+  admissionYearId      String?                  @map("admission_year_id")
+  admissionYear        AdmissionYear?           @relation(fields: [admissionYearId], references: [id])
+  extractionStatus     ExtractionStatus         @default(PENDING) @map("extraction_status")
+  verificationStatus   VerificationStatus       @default(PENDING) @map("verification_status")
+  uploadedById         String?                  @map("uploaded_by_id")
+  uploadedBy           User?                    @relation("UploadedHandbooks", fields: [uploadedById], references: [id])
+  extractionLogs       HandbookExtractionLog[]
+  historicalCutoffs    HistoricalCutoff[]
+  eligibilityRules     EligibilityRule[]
+  generalRules         GeneralEligibilityRule[]
+  verificationRecords  DataVerificationRecord[]
+  createdAt            DateTime                 @default(now()) @map("created_at")
+  updatedAt            DateTime                 @updatedAt @map("updated_at")
+
+  @@index([admissionYearId])
+  @@map("handbook_documents")
+}
+
+model HandbookExtractionLog {
+  id                 String           @id @default(cuid())
+  handbookDocumentId String           @map("handbook_document_id")
+  handbookDocument   HandbookDocument @relation(fields: [handbookDocumentId], references: [id], onDelete: Cascade)
+  stage              String // METADATA, TEXT_EXTRACT, TABLE_EXTRACT, OCR, NORMALIZE, VALIDATE
+  status             String // INFO, SUCCESS, WARNING, ERROR
+  pageNumber         Int?             @map("page_number")
+  message            String
+  details            Json?
+  createdAt          DateTime         @default(now()) @map("created_at")
+
+  @@index([handbookDocumentId])
+  @@map("handbook_extraction_logs")
+}
+
+enum CutoffValueType {
+  NUMERIC
+  NQC // No Qualified Candidates
+  NOT_OFFERED
+}
+
+model HistoricalCutoff {
+  id                   String                   @id @default(cuid())
+  admissionYearId      String                   @map("admission_year_id")
+  admissionYear        AdmissionYear            @relation(fields: [admissionYearId], references: [id])
+  districtId           String                   @map("district_id")
+  district             District                 @relation(fields: [districtId], references: [id])
+  uniCodeId            String                   @map("uni_code_id")
+  uniCode              UniCode                  @relation(fields: [uniCodeId], references: [id])
+  valueType            CutoffValueType          @default(NUMERIC) @map("value_type")
+  cutoffZScore         Decimal?                 @map("cutoff_z_score") @db.Decimal(6, 4)
+  rawValue             String                   @map("raw_value") // e.g. "2.3700" or "NQC"
+  isAllIslandMerit     Boolean                  @default(false) @map("is_all_island_merit")
+  hasAptitudeTest      Boolean                  @default(false) @map("has_aptitude_test")
+  sourceHandbookId     String?                  @map("source_handbook_id")
+  sourceHandbook       HandbookDocument?        @relation(fields: [sourceHandbookId], references: [id])
+  sourcePageNumber     Int?                     @map("source_page_number")
+  extractionMethod     String                   @default("MANUAL") @map("extraction_method") // PYMUPDF_TEXT, PDFPLUMBER_TABLE, OCR_TESSERACT, MANUAL
+  verificationStatus   VerificationStatus       @default(PENDING) @map("verification_status")
+  isPublished          Boolean                  @default(false) @map("is_published")
+  verificationRecords  DataVerificationRecord[]
+  createdAt            DateTime                 @default(now()) @map("created_at")
+  updatedAt            DateTime                 @updatedAt @map("updated_at")
+
+  @@unique([admissionYearId, districtId, uniCodeId])
+  @@index([uniCodeId, admissionYearId])
+  @@index([districtId, admissionYearId])
+  @@index([verificationStatus, isPublished])
+  @@map("historical_cutoffs")
+}
+
+model DataVerificationRecord {
+  id                 String             @id @default(cuid())
+  entityType         String             @map("entity_type") // HISTORICAL_CUTOFF, ELIGIBILITY_RULE, HANDBOOK_DOCUMENT
+  historicalCutoffId String?            @map("historical_cutoff_id")
+  historicalCutoff   HistoricalCutoff?  @relation(fields: [historicalCutoffId], references: [id], onDelete: Cascade)
+  handbookDocumentId String?            @map("handbook_document_id")
+  handbookDocument   HandbookDocument?  @relation(fields: [handbookDocumentId], references: [id], onDelete: Cascade)
+  status             VerificationStatus
+  reviewerId         String?            @map("reviewer_id")
+  reviewer           User?              @relation("ReviewedVerifications", fields: [reviewerId], references: [id])
+  notes              String?
+  previousValue      Json?              @map("previous_value")
+  newValue           Json?              @map("new_value")
+  reviewedAt         DateTime           @default(now()) @map("reviewed_at")
+  createdAt          DateTime           @default(now()) @map("created_at")
+
+  @@index([entityType, status])
+  @@index([historicalCutoffId])
+  @@map("data_verification_records")
+}
+
+// =============================================================================
+// 7. AUDIT LOGS & SYSTEM SETTINGS
+// =============================================================================
+
+model AuditLog {
+  id            String   @id @default(cuid())
+  actorUserId   String?  @map("actor_user_id")
+  actorUser     User?    @relation(fields: [actorUserId], references: [id])
+  action        String // CREATE, UPDATE, DELETE, VERIFY, PUBLISH, REJECT, LOGIN, UPLOAD
+  entityType    String   @map("entity_type")
+  entityId      String   @map("entity_id")
+  previousValue Json?    @map("previous_value")
+  newValue      Json?    @map("new_value")
+  ipAddress     String?  @map("ip_address")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([entityType, entityId])
+  @@index([actorUserId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       Json
+  description String?
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("system_settings")
+}
